@@ -1,6 +1,7 @@
 
 package com.orchestriq.backend.exception;
 
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
@@ -37,12 +38,40 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.NOT_FOUND, exception.getMessage()));
     }
 
-    @ExceptionHandler(DuplicateResourceException.class)
+    @ExceptionHandler(ResourceConflictException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicate(
-            DuplicateResourceException exception) {
+            ResourceConflictException exception) {
 
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(
+            DataIntegrityViolationException exception) {
+
+        Throwable cause = exception;
+
+        while (cause != null) {
+            if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
+
+                if ("uq_medicines_identity".equals(violation.getConstraintName())) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT)
+                            .body(body(
+                                    HttpStatus.CONFLICT,
+                                    "This medicine already exists in the medicine master"
+                            ));
+                }
+            }
+
+            cause = cause.getCause();
+        }
+
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(body(
+                        HttpStatus.CONFLICT,
+                        "A database constraint was violated"
+                ));
     }
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
