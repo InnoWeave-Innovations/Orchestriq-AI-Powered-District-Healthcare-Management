@@ -1,4 +1,3 @@
-
 package com.orchestriq.backend.exception;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -7,6 +6,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -46,6 +46,22 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
     }
 
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatus(
+            ResponseStatusException exception) {
+
+        HttpStatus status = HttpStatus.valueOf(
+                exception.getStatusCode().value()
+        );
+
+        String message = exception.getReason() != null
+                ? exception.getReason()
+                : status.getReasonPhrase();
+
+        return ResponseEntity.status(status)
+                .body(body(status, message));
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(
             DataIntegrityViolationException exception) {
@@ -55,7 +71,9 @@ public class GlobalExceptionHandler {
         while (cause != null) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
 
-                if ("uq_medicines_identity".equals(violation.getConstraintName())) {
+                if ("uq_medicines_identity".equals(
+                        violation.getConstraintName())) {
+
                     return ResponseEntity.status(HttpStatus.CONFLICT)
                             .body(body(
                                     HttpStatus.CONFLICT,
@@ -81,7 +99,8 @@ public class GlobalExceptionHandler {
         String message = exception.getBindingResult()
                 .getFieldErrors()
                 .stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .map(error ->
+                        error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
 
         return ResponseEntity.badRequest()
@@ -93,19 +112,12 @@ public class GlobalExceptionHandler {
             IllegalArgumentException exception) {
 
         return ResponseEntity.badRequest()
-                .body(body(HttpStatus.BAD_REQUEST, exception.getMessage()));
-    }
-
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> handleGeneral(
-            Exception exception) {
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(body(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "An unexpected server error occurred"
+                        HttpStatus.BAD_REQUEST,
+                        exception.getMessage()
                 ));
     }
+
     @ExceptionHandler(
             org.springframework.security.access.AccessDeniedException.class
     )
@@ -116,6 +128,17 @@ public class GlobalExceptionHandler {
                 .body(body(
                         HttpStatus.FORBIDDEN,
                         exception.getMessage()
+                ));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleGeneral(
+            Exception exception) {
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(body(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "An unexpected server error occurred"
                 ));
     }
 }
