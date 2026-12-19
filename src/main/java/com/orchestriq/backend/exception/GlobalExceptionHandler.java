@@ -1,16 +1,21 @@
 
 package com.orchestriq.backend.exception;
 
+import tools.jackson.databind.exc.InvalidFormatException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 @RestControllerAdvice
@@ -46,6 +51,22 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
     }
 
+    @ExceptionHandler(ResponseStatusException.class)
+    public ResponseEntity<Map<String, Object>> handleResponseStatus(
+            ResponseStatusException exception) {
+
+        HttpStatus status = HttpStatus.valueOf(
+                exception.getStatusCode().value()
+        );
+
+        String message = exception.getReason() != null
+                ? exception.getReason()
+                : status.getReasonPhrase();
+
+        return ResponseEntity.status(status)
+                .body(body(status, message));
+    }
+
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<Map<String, Object>> handleDataIntegrityViolation(
             DataIntegrityViolationException exception) {
@@ -55,7 +76,9 @@ public class GlobalExceptionHandler {
         while (cause != null) {
             if (cause instanceof org.hibernate.exception.ConstraintViolationException violation) {
 
-                if ("uq_medicines_identity".equals(violation.getConstraintName())) {
+                if ("uq_medicines_identity".equals(
+                        violation.getConstraintName())) {
+
                     return ResponseEntity.status(HttpStatus.CONFLICT)
                             .body(body(
                                     HttpStatus.CONFLICT,
@@ -81,7 +104,8 @@ public class GlobalExceptionHandler {
         String message = exception.getBindingResult()
                 .getFieldErrors()
                 .stream()
-                .map(error -> error.getField() + ": " + error.getDefaultMessage())
+                .map(error ->
+                        error.getField() + ": " + error.getDefaultMessage())
                 .collect(Collectors.joining(", "));
 
         return ResponseEntity.badRequest()
@@ -93,8 +117,56 @@ public class GlobalExceptionHandler {
             IllegalArgumentException exception) {
 
         return ResponseEntity.badRequest()
-                .body(body(HttpStatus.BAD_REQUEST, exception.getMessage()));
+                .body(body(
+                        HttpStatus.BAD_REQUEST,
+                        exception.getMessage()
+                ));
     }
+
+    @ExceptionHandler(
+            org.springframework.security.access.AccessDeniedException.class
+    )
+    public ResponseEntity<Map<String, Object>> handleAccessDenied(
+            org.springframework.security.access.AccessDeniedException exception) {
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(body(
+                        HttpStatus.FORBIDDEN,
+                        exception.getMessage()
+                ));
+    }
+
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidRequestBody(
+            HttpMessageNotReadableException exception) {
+
+        Throwable cause = exception;
+
+        while (cause != null) {
+
+            if (cause instanceof InvalidFormatException invalidFormatException) {
+
+                if (UUID.class.equals(invalidFormatException.getTargetType())) {
+
+                    return ResponseEntity.badRequest()
+                            .body(body(
+                                    HttpStatus.BAD_REQUEST,
+                                    "UUID field must contain a valid UUID"
+                            ));
+                }
+            }
+
+            cause = cause.getCause();
+        }
+
+        return ResponseEntity.badRequest()
+                .body(body(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid request body. Please check the field values and JSON format."
+                ));
+    }
+
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(
@@ -106,16 +178,23 @@ public class GlobalExceptionHandler {
                         "An unexpected server error occurred"
                 ));
     }
-    @ExceptionHandler(
-            org.springframework.security.access.AccessDeniedException.class
-    )
-    public ResponseEntity<Map<String, Object>> handleAccessDenied(
-            org.springframework.security.access.AccessDeniedException exception) {
 
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception) {
+
+        String message = exception.getName() + " has an invalid format";
+
+        if (exception.getRequiredType() != null
+                && UUID.class.equals(exception.getRequiredType())) {
+
+            message = exception.getName() + " must be a valid UUID";
+        }
+
+        return ResponseEntity.badRequest()
                 .body(body(
-                        HttpStatus.FORBIDDEN,
-                        exception.getMessage()
+                        HttpStatus.BAD_REQUEST,
+                        message
                 ));
     }
 }
