@@ -17,7 +17,7 @@ import java.util.List;
 import java.util.UUID;
 
 @RestController
-@RequestMapping("/api/beds")
+@RequestMapping("/api/v1/beds")
 public class BedController {
 
     private final BedService bedService;
