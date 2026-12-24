@@ -9,6 +9,7 @@ import com.orchestriq.backend.repository.RoleRepository;
 import com.orchestriq.backend.repository.UserRepository;
 import com.orchestriq.backend.security.JwtService;
 import com.orchestriq.backend.security.PasswordHashService;
+import org.springframework.transaction.annotation.Transactional;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -34,6 +35,7 @@ public class AuthService {
         this.jwtService = jwtService;
     }
 
+    @Transactional
     public LoginResponse login(LoginRequest request) {
 
         User user = userRepository
@@ -58,6 +60,16 @@ public class AuthService {
                     HttpStatus.FORBIDDEN,
                     "Account is not active"
             );
+        }
+
+        // Upgrade legacy SHA-512 password hashes to BCrypt
+        if (passwordHashService.needsRehash(user.getPasswordHash())) {
+
+            user.changePasswordHash(
+                    passwordHashService.hashPassword(request.password())
+            );
+
+            userRepository.save(user);
         }
 
         Role role = roleRepository.findById(user.getRoleId())

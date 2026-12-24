@@ -1,3 +1,4 @@
+
 package com.orchestriq.backend.exception;
 
 import org.springframework.dao.DataIntegrityViolationException;
@@ -13,8 +14,16 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.security.access.AccessDeniedException;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private Map<String, Object> body(
             HttpStatus status,
@@ -38,9 +47,19 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.NOT_FOUND, exception.getMessage()));
     }
 
+    // Existing conflict exception handler
     @ExceptionHandler(ResourceConflictException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicate(
             ResourceConflictException exception) {
+
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(body(HttpStatus.CONFLICT, exception.getMessage()));
+    }
+
+    // Doctor Management duplicate resource exception handler
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateResource(
+            DuplicateResourceException exception) {
 
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
@@ -118,11 +137,9 @@ public class GlobalExceptionHandler {
                 ));
     }
 
-    @ExceptionHandler(
-            org.springframework.security.access.AccessDeniedException.class
-    )
+    @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDenied(
-            org.springframework.security.access.AccessDeniedException exception) {
+            AccessDeniedException exception) {
 
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(body(
@@ -131,9 +148,23 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException exception) {
+
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(body(
+                        HttpStatus.METHOD_NOT_ALLOWED,
+                        "HTTP method " + exception.getMethod()
+                                + " is not supported for this endpoint"
+                ));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<Map<String, Object>> handleGeneral(
             Exception exception) {
+
+        log.error("Unexpected server error occurred:", exception);
 
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(body(
