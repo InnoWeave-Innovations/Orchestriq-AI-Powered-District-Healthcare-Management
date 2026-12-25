@@ -32,6 +32,8 @@ import java.util.Locale;
 import java.util.Set;
 import java.util.UUID;
 
+import com.orchestriq.backend.repository.BedOccupancyRecordRepository;
+
 @Service
 @Transactional
 public class BedService {
@@ -42,6 +44,7 @@ public class BedService {
     private final UserRepository userRepository;
     private final RoleRepository roleRepository;
     private final DesignationRepository designationRepository;
+    private final BedOccupancyRecordRepository occupancyRepository;
 
     private static final Set<String> BED_TYPES = Set.of(
             "GENERAL",
@@ -80,7 +83,8 @@ public class BedService {
             HealthcareFacilityRepository facilityRepository,
             UserRepository userRepository,
             RoleRepository roleRepository,
-            DesignationRepository designationRepository
+            DesignationRepository designationRepository,
+            BedOccupancyRecordRepository occupancyRepository
     ) {
         this.bedRepository = bedRepository;
         this.wardRepository = wardRepository;
@@ -88,6 +92,7 @@ public class BedService {
         this.userRepository = userRepository;
         this.roleRepository = roleRepository;
         this.designationRepository = designationRepository;
+        this.occupancyRepository = occupancyRepository;
     }
 
     // 1. CREATE BED
@@ -140,7 +145,9 @@ public class BedService {
                 userId
         );
 
-        return mapToResponse(bedRepository.save(bed));
+        Bed savedBed = bedRepository.save(bed);
+
+        return mapToResponse(savedBed, false);
     }
 
     // 2. GET ALL BEDS
@@ -153,9 +160,7 @@ public class BedService {
 
         List<Bed> beds = getAccessibleBeds(user, role);
 
-        return beds.stream()
-                .map(this::mapToResponse)
-                .toList();
+        return mapBedsToResponses(beds);
     }
 
     // 3. GET BED BY ID
@@ -180,7 +185,13 @@ public class BedService {
                 role
         );
 
-        return mapToResponse(bed);
+        boolean occupied =
+                occupancyRepository.existsByBed_BedIdAndStatus(
+                        bedId,
+                        "ACTIVE"
+                );
+
+        return mapToResponse(bed, occupied);
     }
 
     // 4. UPDATE BED DETAILS
@@ -230,7 +241,15 @@ public class BedService {
                 request.getDescription()
         );
 
-        return mapToResponse(bedRepository.save(bed));
+        Bed updatedBed = bedRepository.save(bed);
+
+        boolean occupied =
+                occupancyRepository.existsByBed_BedIdAndStatus(
+                        bedId,
+                        "ACTIVE"
+                );
+
+        return mapToResponse(updatedBed, occupied);
     }
 
     // 5. UPDATE BED OPERATIONAL STATUS
@@ -252,7 +271,7 @@ public class BedService {
 
         validateStatusUpdatePermission(role, designation);
 
-        Bed bed = bedRepository.findById(bedId)
+        Bed bed = bedRepository.findByBedIdForUpdate(bedId)
                 .orElseThrow(() ->
                         new ResourceNotFoundException("Bed not found")
                 );
@@ -262,6 +281,19 @@ public class BedService {
                 user,
                 role
         );
+
+        boolean occupied =
+                occupancyRepository.existsByBed_BedIdAndStatus(
+                        bedId,
+                        "ACTIVE"
+                );
+
+        if (occupied) {
+            throw new ResourceConflictException(
+                    "Cannot change the operational status of an occupied bed. "
+                            + "Release its occupancy first."
+            );
+        }
 
         if (status == null || status.isBlank()) {
             throw new IllegalArgumentException(
@@ -275,13 +307,13 @@ public class BedService {
         if (!BED_STATUSES.contains(normalizedStatus)) {
             throw new IllegalArgumentException(
                     "Invalid bed status. Allowed values: AVAILABLE, MAINTENANCE, BLOCKED. "
-                            + "OCCUPIED is controlled through patient allocation."
+                            + "OCCUPIED is derived from active bed occupancy records."
             );
         }
 
         bed.changeStatus(normalizedStatus);
 
-        return mapToResponse(bedRepository.save(bed));
+        return mapToResponse(bed, false);
     }
 
     // 6. SEARCH BEDS
@@ -305,14 +337,15 @@ public class BedService {
 
         String searchTerm = bedNumber.trim().toLowerCase(Locale.ROOT);
 
-        return beds.stream()
-                .filter(bed ->
-                        bed.getBedNumber()
-                                .toLowerCase(Locale.ROOT)
-                                .contains(searchTerm)
-                )
-                .map(this::mapToResponse)
-                .toList();
+        return mapBedsToResponses(
+                beds.stream()
+                        .filter(bed ->
+                                bed.getBedNumber()
+                                        .toLowerCase(Locale.ROOT)
+                                        .contains(searchTerm)
+                        )
+                        .toList()
+        );
     }
 
     // 7. FILTER BEDS BY STATUS
@@ -345,11 +378,40 @@ public class BedService {
 
         List<Bed> beds = getAccessibleBeds(user, role);
 
+        if (beds.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bedIds = beds.stream()
+                .map(Bed::getBedId)
+                .toList();
+
+        Set<UUID> occupiedBedIds = Set.copyOf(
+                occupancyRepository.findActiveBedIds(bedIds)
+        );
+
         return beds.stream()
-                .filter(bed ->
-                        normalizedStatus.equals(bed.getStatus())
-                )
-                .map(this::mapToResponse)
+                .filter(bed -> {
+
+                    boolean occupied =
+                            occupiedBedIds.contains(bed.getBedId());
+
+                    if ("OCCUPIED".equals(normalizedStatus)) {
+                        return occupied;
+                    }
+
+                    if ("AVAILABLE".equals(normalizedStatus)) {
+                        return "AVAILABLE".equals(bed.getStatus())
+                                && !occupied;
+                    }
+
+                    return normalizedStatus.equals(bed.getStatus())
+                            && !occupied;
+                })
+                .map(bed -> mapToResponse(
+                        bed,
+                        occupiedBedIds.contains(bed.getBedId())
+                ))
                 .toList();
     }
 
@@ -370,12 +432,13 @@ public class BedService {
 
         List<Bed> beds = getAccessibleBeds(user, role);
 
-        return beds.stream()
+        List<Bed> filteredBeds = beds.stream()
                 .filter(bed ->
                         normalizedType.equals(bed.getBedType())
                 )
-                .map(this::mapToResponse)
                 .toList();
+
+        return mapBedsToResponses(filteredBeds);
     }
 
     // 9. GET ACCESSIBLE BEDS
@@ -769,7 +832,33 @@ public class BedService {
 
     // 22. ENTITY TO RESPONSE DTO
 
-    private BedResponse mapToResponse(Bed bed) {
+
+    private List<BedResponse> mapBedsToResponses(List<Bed> beds) {
+
+        if (beds.isEmpty()) {
+            return List.of();
+        }
+
+        List<UUID> bedIds = beds.stream()
+                .map(Bed::getBedId)
+                .toList();
+
+        Set<UUID> occupiedBedIds = Set.copyOf(
+                occupancyRepository.findActiveBedIds(bedIds)
+        );
+
+        return beds.stream()
+                .map(bed -> mapToResponse(
+                        bed,
+                        occupiedBedIds.contains(bed.getBedId())
+                ))
+                .toList();
+    }
+
+    private BedResponse mapToResponse(
+            Bed bed,
+            boolean occupied
+    ) {
 
         Ward ward = bed.getWard();
 
@@ -783,8 +872,10 @@ public class BedService {
                 bed.getBedType(),
                 bed.getDescription(),
                 bed.getStatus(),
+                occupied ? "OCCUPIED" : "UNOCCUPIED",
                 bed.getCreatedAt(),
                 bed.getUpdatedAt()
         );
     }
+
 }

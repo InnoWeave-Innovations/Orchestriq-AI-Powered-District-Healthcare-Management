@@ -2,7 +2,9 @@
 package com.orchestriq.backend.repository;
 
 import com.orchestriq.backend.entity.Bed;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -92,5 +94,11 @@ public interface BedRepository extends JpaRepository<Bed, UUID> {
             """, nativeQuery = true)
     List<UUID> findActiveDoctorFacilityIds(
             @Param("userId") UUID userId
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT b FROM Bed b WHERE b.bedId = :bedId")
+    Optional<Bed> findByBedIdForUpdate(
+            @Param("bedId") UUID bedId
     );
 }
