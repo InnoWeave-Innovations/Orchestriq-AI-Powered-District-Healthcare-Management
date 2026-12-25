@@ -272,6 +272,49 @@ public class UserService {
     }
 
     // --------------------------------------------------
+// GET USERS BY AUTHENTICATED HOSPITAL ADMIN FACILITY
+// --------------------------------------------------
+
+    @Transactional(readOnly = true)
+    public List<UserResponse> getUsersForMyFacility() {
+
+        User authenticatedUser = getAuthenticatedUser();
+
+        if (!"ACTIVE".equalsIgnoreCase(authenticatedUser.getStatus())) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Inactive users cannot access facility user records"
+            );
+        }
+
+        String role = getRoleName(authenticatedUser.getRoleId());
+
+        if (!"HOSPITAL_ADMIN".equals(role)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Only Hospital Admins can access this endpoint"
+            );
+        }
+
+        UUID facilityId = authenticatedUser.getFacilityId();
+
+        if (facilityId == null) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Hospital Admin is not assigned to a healthcare facility"
+            );
+        }
+
+        if (!facilityRepository.existsById(facilityId)) {
+            throw new ResourceNotFoundException(
+                    "Assigned healthcare facility not found"
+            );
+        }
+
+        return userRepository.findAllByFacilityId(facilityId)
+                .stream()
+                .map(UserResponse::from)
+                .toList();
+    }
+
+    // --------------------------------------------------
     // 6. GET USERS BY FACILITY
     // --------------------------------------------------
 

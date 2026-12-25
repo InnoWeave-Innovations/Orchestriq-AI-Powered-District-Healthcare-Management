@@ -75,6 +75,13 @@ public class SecurityConfig {
                                  "/api/v1/users"
                                 ).hasAnyRole("DISTRICT_ADMIN", "HOSPITAL_ADMIN")
 
+                        // Hospital Admin - read users from their own facility
+                        .requestMatchers(
+                                HttpMethod.GET,
+                                "/api/v1/users/my-facility"
+                        )
+                        .hasRole("HOSPITAL_ADMIN")
+
                         // All other User Management operations - District Admin only
                         .requestMatchers(
                                 "/api/v1/users",
