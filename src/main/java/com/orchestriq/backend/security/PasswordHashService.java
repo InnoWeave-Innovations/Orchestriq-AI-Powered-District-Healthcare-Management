@@ -13,29 +13,49 @@ import java.util.Locale;
 @Service
 public class PasswordHashService {
 
-    private final BCryptPasswordEncoder bcrypt =
+    private final BCryptPasswordEncoder passwordEncoder =
             new BCryptPasswordEncoder(12);
 
-    // New passwords use BCrypt
+    // Generate new passwords using BCrypt
     public String hashPassword(String password) {
-        return bcrypt.encode(password);
+
+        if (password == null || password.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Password cannot be empty"
+            );
+        }
+
+        return passwordEncoder.encode(password);
     }
 
-    public boolean matches(String rawPassword, String storedHash) {
+    // Verify BCrypt and legacy SHA-512 passwords
+    public boolean matches(
+            String rawPassword,
+            String storedHash
+    ) {
 
         if (rawPassword == null || storedHash == null) {
             return false;
         }
 
-        if (isBcryptHash(storedHash)) {
-            return bcrypt.matches(rawPassword, storedHash);
+        String actualHash = storedHash.trim();
+
+        if (isBcryptHash(actualHash)) {
+            return passwordEncoder.matches(
+                    rawPassword,
+                    actualHash
+            );
         }
 
-        return matchesLegacyPassword(rawPassword, storedHash);
+        return matchesLegacySHA512(
+                rawPassword,
+                actualHash
+        );
     }
 
+    // Check whether a stored password needs migration to BCrypt
     public boolean needsRehash(String storedHash) {
-        return !isBcryptHash(storedHash);
+        return storedHash == null || !isBcryptHash(storedHash.trim());
     }
 
     private boolean isBcryptHash(String hash) {
@@ -46,11 +66,13 @@ public class PasswordHashService {
     }
 
     // Backward compatibility with existing SHA-512 accounts
-    private boolean matchesLegacyPassword(
+    private boolean matchesLegacySHA512(
             String rawPassword,
-            String storedHash) {
+            String storedHash
+    ) {
 
         try {
+
             MessageDigest digest =
                     MessageDigest.getInstance("SHA-512");
 
@@ -59,11 +81,13 @@ public class PasswordHashService {
             );
 
             String expectedHash =
-                    HexFormat.of().formatHex(hash);
+                    HexFormat.of().formatHex(hash)
+                            .toLowerCase(Locale.ROOT);
 
-            String actualHash = storedHash.trim()
+            String actualHash = storedHash
                     .toLowerCase(Locale.ROOT);
 
+            // Support PostgreSQL bytea hexadecimal format
             if (actualHash.startsWith("\\x")) {
                 actualHash = actualHash.substring(2);
             }
@@ -76,7 +100,8 @@ public class PasswordHashService {
         } catch (NoSuchAlgorithmException exception) {
 
             throw new IllegalStateException(
-                    "SHA-512 is unavailable", exception
+                    "SHA-512 is unavailable",
+                    exception
             );
         }
     }

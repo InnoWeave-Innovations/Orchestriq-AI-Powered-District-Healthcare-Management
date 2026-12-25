@@ -1,23 +1,26 @@
 
 package com.orchestriq.backend.exception;
 
+import tools.jackson.databind.exc.InvalidFormatException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
-
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
-import org.springframework.web.HttpRequestMethodNotSupportedException;
-import org.springframework.security.access.AccessDeniedException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -47,7 +50,6 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.NOT_FOUND, exception.getMessage()));
     }
 
-    // Existing conflict exception handler
     @ExceptionHandler(ResourceConflictException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicate(
             ResourceConflictException exception) {
@@ -56,7 +58,6 @@ public class GlobalExceptionHandler {
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
     }
 
-    // Doctor Management duplicate resource exception handler
     @ExceptionHandler(DuplicateResourceException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicateResource(
             DuplicateResourceException exception) {
@@ -157,6 +158,55 @@ public class GlobalExceptionHandler {
                         HttpStatus.METHOD_NOT_ALLOWED,
                         "HTTP method " + exception.getMethod()
                                 + " is not supported for this endpoint"
+                ));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, Object>> handleInvalidRequestBody(
+            HttpMessageNotReadableException exception) {
+
+        Throwable cause = exception;
+
+        while (cause != null) {
+
+            if (cause instanceof InvalidFormatException invalidFormatException) {
+
+                if (UUID.class.equals(invalidFormatException.getTargetType())) {
+
+                    return ResponseEntity.badRequest()
+                            .body(body(
+                                    HttpStatus.BAD_REQUEST,
+                                    "UUID field must contain a valid UUID"
+                            ));
+                }
+            }
+
+            cause = cause.getCause();
+        }
+
+        return ResponseEntity.badRequest()
+                .body(body(
+                        HttpStatus.BAD_REQUEST,
+                        "Invalid request body. Please check the field values and JSON format."
+                ));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, Object>> handleTypeMismatch(
+            MethodArgumentTypeMismatchException exception) {
+
+        String message = exception.getName() + " has an invalid format";
+
+        if (exception.getRequiredType() != null
+                && UUID.class.equals(exception.getRequiredType())) {
+
+            message = exception.getName() + " must be a valid UUID";
+        }
+
+        return ResponseEntity.badRequest()
+                .body(body(
+                        HttpStatus.BAD_REQUEST,
+                        message
                 ));
     }
 
