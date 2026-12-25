@@ -109,4 +109,15 @@ public class UserController {
 
         return ResponseEntity.ok(users);
     }
+
+    // GET /api/v1/users/my-facility
+
+    @GetMapping("/users/my-facility")
+    public ResponseEntity<List<UserResponse>> getUsersForMyFacility() {
+
+        List<UserResponse> users =
+                userService.getUsersForMyFacility();
+
+        return ResponseEntity.ok(users);
+    }
 }

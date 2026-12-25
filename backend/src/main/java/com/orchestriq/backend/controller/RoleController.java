@@ -19,12 +19,12 @@ public class RoleController {
         this.roleService = roleService;
     }
     @GetMapping
-    @PreAuthorize("hasRole('DISTRICT_ADMIN')")
+    @PreAuthorize("hasAnyRole('DISTRICT_ADMIN', 'HOSPITAL_ADMIN')")
     public List<RoleResponse> getAllRoles(){
         return roleService.getAllRoles();
     }
     @GetMapping("/{id}")
-    @PreAuthorize("hasRole('DISTRICT_ADMIN')")
+    @PreAuthorize("hasAnyRole('DISTRICT_ADMIN', 'HOSPITAL_ADMIN')")
     public RoleResponse getRoleById(@PathVariable UUID id) {
         return roleService.getRoleById(id);
     }

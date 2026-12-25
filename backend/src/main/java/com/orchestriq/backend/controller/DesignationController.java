@@ -35,13 +35,13 @@ public class DesignationController {
         return designationService.createDesignation(request);
     }
 
-    @PreAuthorize("hasRole('DISTRICT_ADMIN')")
+    @PreAuthorize("hasAnyRole('DISTRICT_ADMIN', 'HOSPITAL_ADMIN')")
     @GetMapping
     public List<DesignationResponse> getAllDesignations() {
         return designationService.getAllDesignations();
     }
 
-    @PreAuthorize("hasRole('DISTRICT_ADMIN')")
+    @PreAuthorize("hasAnyRole('DISTRICT_ADMIN', 'HOSPITAL_ADMIN')")
     @GetMapping("/{id}")
     public DesignationResponse getDesignationById(
             @PathVariable UUID id) {
