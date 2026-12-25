@@ -65,6 +65,9 @@ public class SecurityConfig {
                         .requestMatchers("/api/v1/auth/login")
                         .permitAll()
 
+                        .requestMatchers("/api/v1/auth/**")
+                        .authenticated()
+
                         // User Management - District Admin only
                         // User creation - District Admin and Hospital Admin
                         .requestMatchers(

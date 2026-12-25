@@ -11,6 +11,9 @@ import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import com.orchestriq.backend.dto.UserContextResponse;
+import org.springframework.security.core.Authentication;
+import java.util.UUID;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -70,4 +73,17 @@ public class AuthController {
                     .body("Invalid or expired token");
         }
     }
+
+
+    @GetMapping("/me")
+    public ResponseEntity<UserContextResponse> getCurrentUser(
+            Authentication authentication) {
+
+        UUID userId = UUID.fromString(authentication.getName());
+
+        return ResponseEntity.ok(
+                authService.getCurrentUserContext(userId)
+        );
+    }
+
 }
