@@ -15,6 +15,7 @@ public class BedResponse {
     private String bedType;
     private String description;
     private String status;
+    private String occupancyStatus;
     private OffsetDateTime createdAt;
     private OffsetDateTime updatedAt;
 
@@ -28,8 +29,10 @@ public class BedResponse {
             String bedType,
             String description,
             String status,
+            String occupancyStatus,
             OffsetDateTime createdAt,
-            OffsetDateTime updatedAt) {
+            OffsetDateTime updatedAt
+    ) {
 
         this.bedId = bedId;
         this.wardId = wardId;
@@ -40,6 +43,7 @@ public class BedResponse {
         this.bedType = bedType;
         this.description = description;
         this.status = status;
+        this.occupancyStatus = occupancyStatus;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
     }
@@ -53,6 +57,7 @@ public class BedResponse {
     public String getBedType() { return bedType; }
     public String getDescription() { return description; }
     public String getStatus() { return status; }
+    public String getOccupancyStatus() { return occupancyStatus; }
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
 }
