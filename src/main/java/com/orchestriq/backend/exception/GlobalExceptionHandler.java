@@ -2,15 +2,19 @@
 package com.orchestriq.backend.exception;
 
 import tools.jackson.databind.exc.InvalidFormatException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
-import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.server.ResponseStatusException;
+import org.springframework.security.access.AccessDeniedException;
 
 import java.time.OffsetDateTime;
 import java.util.LinkedHashMap;
@@ -20,6 +24,9 @@ import java.util.stream.Collectors;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
+
+    private static final Logger log =
+            LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
     private Map<String, Object> body(
             HttpStatus status,
@@ -46,6 +53,14 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ResourceConflictException.class)
     public ResponseEntity<Map<String, Object>> handleDuplicate(
             ResourceConflictException exception) {
+
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(body(HttpStatus.CONFLICT, exception.getMessage()));
+    }
+
+    @ExceptionHandler(DuplicateResourceException.class)
+    public ResponseEntity<Map<String, Object>> handleDuplicateResource(
+            DuplicateResourceException exception) {
 
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(body(HttpStatus.CONFLICT, exception.getMessage()));
@@ -123,11 +138,9 @@ public class GlobalExceptionHandler {
                 ));
     }
 
-    @ExceptionHandler(
-            org.springframework.security.access.AccessDeniedException.class
-    )
+    @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDenied(
-            org.springframework.security.access.AccessDeniedException exception) {
+            AccessDeniedException exception) {
 
         return ResponseEntity.status(HttpStatus.FORBIDDEN)
                 .body(body(
@@ -136,6 +149,17 @@ public class GlobalExceptionHandler {
                 ));
     }
 
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<Map<String, Object>> handleMethodNotSupported(
+            HttpRequestMethodNotSupportedException exception) {
+
+        return ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED)
+                .body(body(
+                        HttpStatus.METHOD_NOT_ALLOWED,
+                        "HTTP method " + exception.getMethod()
+                                + " is not supported for this endpoint"
+                ));
+    }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<Map<String, Object>> handleInvalidRequestBody(
@@ -167,18 +191,6 @@ public class GlobalExceptionHandler {
                 ));
     }
 
-
-    @ExceptionHandler(Exception.class)
-    public ResponseEntity<Map<String, Object>> handleGeneral(
-            Exception exception) {
-
-        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
-                .body(body(
-                        HttpStatus.INTERNAL_SERVER_ERROR,
-                        "An unexpected server error occurred"
-                ));
-    }
-
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
     public ResponseEntity<Map<String, Object>> handleTypeMismatch(
             MethodArgumentTypeMismatchException exception) {
@@ -195,6 +207,19 @@ public class GlobalExceptionHandler {
                 .body(body(
                         HttpStatus.BAD_REQUEST,
                         message
+                ));
+    }
+
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<Map<String, Object>> handleGeneral(
+            Exception exception) {
+
+        log.error("Unexpected server error occurred:", exception);
+
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(body(
+                        HttpStatus.INTERNAL_SERVER_ERROR,
+                        "An unexpected server error occurred"
                 ));
     }
 }

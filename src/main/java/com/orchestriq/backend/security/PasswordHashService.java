@@ -17,7 +17,6 @@ public class PasswordHashService {
             new BCryptPasswordEncoder(12);
 
     // Generate new passwords using BCrypt
-
     public String hashPassword(String password) {
 
         if (password == null || password.isBlank()) {
@@ -30,7 +29,6 @@ public class PasswordHashService {
     }
 
     // Verify BCrypt and legacy SHA-512 passwords
-
     public boolean matches(
             String rawPassword,
             String storedHash
@@ -42,19 +40,12 @@ public class PasswordHashService {
 
         String actualHash = storedHash.trim();
 
-        // BCrypt password verification
-
-        if (actualHash.startsWith("$2a$")
-                || actualHash.startsWith("$2b$")
-                || actualHash.startsWith("$2y$")) {
-
+        if (isBcryptHash(actualHash)) {
             return passwordEncoder.matches(
                     rawPassword,
                     actualHash
             );
         }
-
-        // Legacy SHA-512 password verification
 
         return matchesLegacySHA512(
                 rawPassword,
@@ -62,6 +53,19 @@ public class PasswordHashService {
         );
     }
 
+    // Check whether a stored password needs migration to BCrypt
+    public boolean needsRehash(String storedHash) {
+        return storedHash == null || !isBcryptHash(storedHash.trim());
+    }
+
+    private boolean isBcryptHash(String hash) {
+
+        return hash.startsWith("$2a$")
+                || hash.startsWith("$2b$")
+                || hash.startsWith("$2y$");
+    }
+
+    // Backward compatibility with existing SHA-512 accounts
     private boolean matchesLegacySHA512(
             String rawPassword,
             String storedHash
@@ -84,7 +88,6 @@ public class PasswordHashService {
                     .toLowerCase(Locale.ROOT);
 
             // Support PostgreSQL bytea hexadecimal format
-
             if (actualHash.startsWith("\\x")) {
                 actualHash = actualHash.substring(2);
             }
