@@ -24,6 +24,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 import java.util.UUID;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
 
 @Service
 public class MedicineStockAdjustmentService {
@@ -226,6 +228,16 @@ public class MedicineStockAdjustmentService {
                     + request.getRemarks().trim();
         }
 
+
+// 12. Create immutable audit transaction
+
+        String transactionPurpose =
+                MedicineInventory.CLASSIFICATION_TEST.equals(
+                        savedInventory.getInventoryClassification()
+                )
+                        ? MedicineStockTransaction.PURPOSE_TEST
+                        : MedicineStockTransaction.PURPOSE_ADJUSTMENT;
+
         MedicineStockTransaction transaction =
                 MedicineStockTransaction.create(
                         savedInventory.getInventoryId(),
@@ -236,8 +248,15 @@ public class MedicineStockAdjustmentService {
                         null,
                         request.getReferenceNumber(),
                         transactionRemarks,
-                        authenticatedUserId
+                        authenticatedUserId,
+                        transactionPurpose,
+                        OffsetDateTime.now(ZoneId.of("Asia/Kolkata")),
+                        null
                 );
+
+        transaction.setMovementOrigin(
+                MedicineStockTransaction.ORIGIN_ADJUSTMENT
+        );
 
         MedicineStockTransaction savedTransaction =
                 transactionRepository.saveAndFlush(transaction);

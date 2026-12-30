@@ -32,6 +32,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.time.ZoneId;
 
 @Service
 public class MedicineStockTransferReceiptService {
@@ -327,7 +328,7 @@ public class MedicineStockTransferReceiptService {
 
             // 12. Prevent expired medicines entering available stock
 
-            if (!sourceInventory.getExpiryDate().isAfter(currentDate)) {
+            if (sourceInventory.getExpiryDate().isBefore(currentDate)) {
                 throw new ResponseStatusException(
                         HttpStatus.BAD_REQUEST,
                         "Expired batches cannot be added to destination stock"
@@ -357,6 +358,7 @@ public class MedicineStockTransferReceiptService {
                         sourceInventory.getManufacturingDate(),
                         sourceInventory.getExpiryDate(),
                         receivedQuantity,
+                        sourceInventory.getInventoryClassification(),
                         authenticatedUserId
                 );
 
@@ -375,6 +377,8 @@ public class MedicineStockTransferReceiptService {
 
                 // Verify original batch dates match
 
+                // Verify original batch dates match
+
                 if (!destinationInventory.getManufacturingDate()
                         .equals(sourceInventory.getManufacturingDate())
                         || !destinationInventory.getExpiryDate()
@@ -383,6 +387,18 @@ public class MedicineStockTransferReceiptService {
                     throw new ResponseStatusException(
                             HttpStatus.CONFLICT,
                             "Existing destination batch dates do not match source batch"
+                    );
+                }
+
+// Classification must also match.
+// Never merge TEST stock into OPERATIONAL stock or vice versa.
+
+                if (!destinationInventory.getInventoryClassification()
+                        .equals(sourceInventory.getInventoryClassification())) {
+
+                    throw new ResponseStatusException(
+                            HttpStatus.CONFLICT,
+                            "Source and destination inventory classifications do not match"
                     );
                 }
 
@@ -415,7 +431,15 @@ public class MedicineStockTransferReceiptService {
                     receivedQuantity
             );
 
-            // 15. Create STOCK_IN transaction
+
+// 15. Create STOCK_IN transaction
+
+            String transactionPurpose =
+                    MedicineInventory.CLASSIFICATION_TEST.equals(
+                            sourceInventory.getInventoryClassification()
+                    )
+                            ? MedicineStockTransaction.PURPOSE_TEST
+                            : MedicineStockTransaction.PURPOSE_TRANSFER;
 
             MedicineStockTransaction transaction =
                     MedicineStockTransaction.create(
@@ -430,8 +454,15 @@ public class MedicineStockTransferReceiptService {
                                     + transfer.getTransferId()
                                     + ". Source batch: "
                                     + sourceInventory.getBatchNumber(),
-                            authenticatedUserId
+                            authenticatedUserId,
+                            transactionPurpose,
+                            OffsetDateTime.now(ZoneId.of("Asia/Kolkata")),
+                            null
                     );
+
+            transaction.setMovementOrigin(
+                    MedicineStockTransaction.ORIGIN_TRANSFER
+            );
 
             transactions.add(transaction);
         }
@@ -452,7 +483,9 @@ public class MedicineStockTransferReceiptService {
 
         transfer.setStatus("RECEIVED");
         transfer.setReceivedBy(authenticatedUserId);
-        transfer.setReceivedAt(OffsetDateTime.now());
+        transfer.setReceivedAt(
+                OffsetDateTime.now(ZoneId.of("Asia/Kolkata"))
+        );
         transfer.setReceiptRemarks(request.getRemarks());
 
         MedicineStockTransfer savedTransfer =

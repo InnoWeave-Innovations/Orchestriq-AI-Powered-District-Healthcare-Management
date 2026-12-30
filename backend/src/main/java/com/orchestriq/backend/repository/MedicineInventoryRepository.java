@@ -3,6 +3,7 @@ package com.orchestriq.backend.repository;
 
 import com.orchestriq.backend.entity.MedicineInventory;
 
+import com.orchestriq.backend.entity.MedicineInventoryDailyHistory;
 import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.Collection;
 
 public interface MedicineInventoryRepository
         extends JpaRepository<MedicineInventory, UUID> {
@@ -45,6 +47,10 @@ public interface MedicineInventoryRepository
             Integer quantity
     );
 
+    // =========================================================
+    // LOCK EXISTING BATCH
+    // =========================================================
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT i
@@ -59,13 +65,19 @@ public interface MedicineInventoryRepository
             @Param("batchNumber") String batchNumber
     );
 
+    // =========================================================
+    // AVAILABLE BATCHES - FEFO
+    // Includes batches expiring on the current date.
+    // Pessimistic locking is preserved.
+    // =========================================================
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
         SELECT i
         FROM MedicineInventory i
         WHERE i.facilityId = :facilityId
           AND i.medicineId = :medicineId
-          AND i.expiryDate > :currentDate
+          AND i.expiryDate >= :currentDate
           AND i.availableQuantity > 0
         ORDER BY i.expiryDate ASC, i.manufacturingDate ASC
     """)
@@ -75,13 +87,19 @@ public interface MedicineInventoryRepository
             @Param("currentDate") LocalDate currentDate
     );
 
+    // =========================================================
+    // LOCK INVENTORY BY ID
+    // =========================================================
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("""
-    SELECT i
-    FROM MedicineInventory i
-    WHERE i.inventoryId = :inventoryId
-""")
+        SELECT i
+        FROM MedicineInventory i
+        WHERE i.inventoryId = :inventoryId
+    """)
     Optional<MedicineInventory> findByIdForUpdate(
             @Param("inventoryId") UUID inventoryId
     );
+
+    List<MedicineInventory> findByFacilityIdIn(Collection<UUID> facilityIds);
 }

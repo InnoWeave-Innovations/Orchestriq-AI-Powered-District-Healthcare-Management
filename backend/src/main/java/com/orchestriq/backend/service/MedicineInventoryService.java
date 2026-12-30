@@ -157,7 +157,7 @@ public class MedicineInventoryService {
             );
         }
 
-        if (!request.getExpiryDate().isAfter(LocalDate.now())) {
+        if (request.getExpiryDate().isBefore(LocalDate.now())) {
             throw new IllegalArgumentException(
                     "Expired medicine batches cannot be received"
             );
@@ -242,6 +242,14 @@ public class MedicineInventoryService {
         int newQuantity = savedInventory.getAvailableQuantity();
 
         // 9. Create STOCK_IN transaction
+
+        String transactionPurpose =
+                MedicineInventory.CLASSIFICATION_TEST.equals(
+                        savedInventory.getInventoryClassification()
+                )
+                        ? MedicineStockTransaction.PURPOSE_TEST
+                        : MedicineStockTransaction.PURPOSE_RECEIPT;
+
         MedicineStockTransaction transaction =
                 MedicineStockTransaction.create(
                         savedInventory.getInventoryId(),
@@ -252,8 +260,16 @@ public class MedicineInventoryService {
                         sourceType,
                         request.getReferenceNumber(),
                         request.getRemarks(),
-                        authenticatedUserId
+                        authenticatedUserId,
+                        transactionPurpose,
+                        null,
+                        null
                 );
+
+
+        transaction.setMovementOrigin(
+                MedicineStockTransaction.ORIGIN_RECEIPT
+        );
 
         MedicineStockTransaction savedTransaction =
                 transactionRepository.save(transaction);
@@ -437,6 +453,14 @@ public class MedicineInventoryService {
             int newQuantity = savedInventory.getAvailableQuantity();
 
             // 9. Create STOCK_OUT transaction
+
+            String transactionPurpose =
+                    MedicineInventory.CLASSIFICATION_TEST.equals(
+                            savedInventory.getInventoryClassification()
+                    )
+                            ? MedicineStockTransaction.PURPOSE_TEST
+                            : MedicineStockTransaction.PURPOSE_CONSUMPTION;
+
             MedicineStockTransaction transaction =
                     MedicineStockTransaction.create(
                             savedInventory.getInventoryId(),
@@ -447,8 +471,15 @@ public class MedicineInventoryService {
                             null,
                             request.getReferenceNumber(),
                             request.getRemarks(),
-                            authenticatedUserId
+                            authenticatedUserId,
+                            transactionPurpose,
+                            null,
+                            null
                     );
+
+            transaction.setMovementOrigin(
+                    MedicineStockTransaction.ORIGIN_CONSUMPTION
+            );
 
             MedicineStockTransaction savedTransaction =
                     transactionRepository.save(transaction);
