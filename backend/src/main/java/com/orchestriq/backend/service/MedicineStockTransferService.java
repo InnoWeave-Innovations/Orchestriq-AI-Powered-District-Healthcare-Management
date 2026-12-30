@@ -39,6 +39,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.time.ZoneId;
 
 @Service
 public class MedicineStockTransferService {
@@ -629,7 +630,15 @@ public class MedicineStockTransferService {
 
                 transferBatches.add(transferBatch);
 
-                // Create immutable stock transaction
+
+// Create immutable stock transaction
+
+                String transactionPurpose =
+                        MedicineInventory.CLASSIFICATION_TEST.equals(
+                                inventory.getInventoryClassification()
+                        )
+                                ? MedicineStockTransaction.PURPOSE_TEST
+                                : MedicineStockTransaction.PURPOSE_TRANSFER;
 
                 MedicineStockTransaction transaction =
                         MedicineStockTransaction.create(
@@ -644,8 +653,15 @@ public class MedicineStockTransferService {
                                         + transfer.getTransferId()
                                         + ". Batch: "
                                         + inventory.getBatchNumber(),
-                                authenticatedUserId
+                                authenticatedUserId,
+                                transactionPurpose,
+                                OffsetDateTime.now(ZoneId.of("Asia/Kolkata")),
+                                null
                         );
+
+                transaction.setMovementOrigin(
+                        MedicineStockTransaction.ORIGIN_TRANSFER
+                );
 
                 transactions.add(transaction);
 
@@ -676,7 +692,9 @@ public class MedicineStockTransferService {
 
         transfer.setStatus("DISPATCHED");
         transfer.setDispatchedBy(authenticatedUserId);
-        transfer.setDispatchedAt(OffsetDateTime.now());
+        transfer.setDispatchedAt(
+                OffsetDateTime.now(ZoneId.of("Asia/Kolkata"))
+        );
         transfer.setDispatchRemarks(request.getRemarks());
 
         MedicineStockTransfer savedTransfer =

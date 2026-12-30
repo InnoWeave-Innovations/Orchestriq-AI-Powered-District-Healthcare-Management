@@ -24,6 +24,9 @@ import java.util.UUID;
 )
 public class MedicineInventory {
 
+    public static final String CLASSIFICATION_OPERATIONAL = "OPERATIONAL";
+    public static final String CLASSIFICATION_TEST = "TEST";
+
     @Id
     @GeneratedValue(strategy = GenerationType.UUID)
     @Column(name = "inventory_id", nullable = false, updatable = false)
@@ -50,6 +53,9 @@ public class MedicineInventory {
     @Column(name = "available_quantity", nullable = false)
     private Integer availableQuantity;
 
+    @Column(name = "inventory_classification", nullable = false, length = 20)
+    private String inventoryClassification;
+
     @Column(name = "created_by")
     private UUID createdBy;
 
@@ -63,7 +69,8 @@ public class MedicineInventory {
     }
 
     // =========================================================
-    // CREATE INVENTORY
+    // CREATE INVENTORY - EXISTING COMPATIBLE METHOD
+    // Defaults to OPERATIONAL.
     // =========================================================
 
     public static MedicineInventory create(
@@ -75,6 +82,44 @@ public class MedicineInventory {
             Integer quantity,
             UUID createdBy
     ) {
+        return create(
+                facilityId,
+                medicineId,
+                batchNumber,
+                manufacturingDate,
+                expiryDate,
+                quantity,
+                CLASSIFICATION_OPERATIONAL,
+                createdBy
+        );
+    }
+
+    // =========================================================
+    // CREATE INVENTORY - CLASSIFICATION-AWARE METHOD
+    // =========================================================
+
+    public static MedicineInventory create(
+            UUID facilityId,
+            UUID medicineId,
+            String batchNumber,
+            LocalDate manufacturingDate,
+            LocalDate expiryDate,
+            Integer quantity,
+            String inventoryClassification,
+            UUID createdBy
+    ) {
+
+        if (facilityId == null || medicineId == null) {
+            throw new IllegalArgumentException(
+                    "Facility and medicine are required"
+            );
+        }
+
+        if (batchNumber == null || batchNumber.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Batch number is required"
+            );
+        }
 
         if (quantity == null || quantity <= 0) {
             throw new IllegalArgumentException(
@@ -89,6 +134,8 @@ public class MedicineInventory {
             );
         }
 
+        validateClassification(inventoryClassification);
+
         MedicineInventory inventory = new MedicineInventory();
 
         inventory.facilityId = facilityId;
@@ -98,9 +145,25 @@ public class MedicineInventory {
         inventory.expiryDate = expiryDate;
         inventory.receivedQuantity = quantity;
         inventory.availableQuantity = quantity;
+        inventory.inventoryClassification = inventoryClassification;
         inventory.createdBy = createdBy;
 
         return inventory;
+    }
+
+    // =========================================================
+    // CLASSIFICATION VALIDATION
+    // =========================================================
+
+    private static void validateClassification(String classification) {
+
+        if (!CLASSIFICATION_OPERATIONAL.equals(classification)
+                && !CLASSIFICATION_TEST.equals(classification)) {
+
+            throw new IllegalArgumentException(
+                    "Inventory classification must be OPERATIONAL or TEST"
+            );
+        }
     }
 
     // =========================================================
@@ -138,8 +201,15 @@ public class MedicineInventory {
             );
         }
 
-        this.receivedQuantity += quantity;
-        this.availableQuantity += quantity;
+        this.receivedQuantity = Math.addExact(
+                this.receivedQuantity,
+                quantity
+        );
+
+        this.availableQuantity = Math.addExact(
+                this.availableQuantity,
+                quantity
+        );
     }
 
     // =========================================================
@@ -175,8 +245,6 @@ public class MedicineInventory {
             );
         }
 
-        // Increase available stock only.
-        // Do not change receivedQuantity.
         this.availableQuantity = Math.addExact(
                 this.availableQuantity,
                 quantity
@@ -238,6 +306,10 @@ public class MedicineInventory {
 
     public Integer getAvailableQuantity() {
         return availableQuantity;
+    }
+
+    public String getInventoryClassification() {
+        return inventoryClassification;
     }
 
     public UUID getCreatedBy() {
