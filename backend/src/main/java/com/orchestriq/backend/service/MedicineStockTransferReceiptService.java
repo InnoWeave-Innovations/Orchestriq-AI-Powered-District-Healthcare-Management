@@ -223,6 +223,10 @@ public class MedicineStockTransferReceiptService {
 
         Set<UUID> processedBatchIds = new HashSet<>();
 
+        // Tracks whether at least one batch was partially received.
+
+        boolean hasPartialReceipt = false;
+
         List<MedicineInventory> updatedInventories =
                 new ArrayList<>();
 
@@ -278,6 +282,12 @@ public class MedicineStockTransferReceiptService {
                         HttpStatus.BAD_REQUEST,
                         "Received quantity cannot exceed dispatched quantity"
                 );
+            }
+
+            // Identify partial or zero receipt.
+
+            if (receivedQuantity < dispatchedQuantity) {
+                hasPartialReceipt = true;
             }
 
             MedicineStockTransferItem transferItem =
@@ -365,7 +375,6 @@ public class MedicineStockTransferReceiptService {
                 previousQuantity = 0;
                 newQuantity = receivedQuantity;
 
-                // IMPORTANT:
                 // Save immediately to generate inventory UUID.
 
                 destinationInventory =
@@ -374,8 +383,6 @@ public class MedicineStockTransferReceiptService {
                         );
 
             } else {
-
-                // Verify original batch dates match
 
                 // Verify original batch dates match
 
@@ -390,8 +397,8 @@ public class MedicineStockTransferReceiptService {
                     );
                 }
 
-// Classification must also match.
-// Never merge TEST stock into OPERATIONAL stock or vice versa.
+                // Classification must also match.
+                // Never merge TEST stock into OPERATIONAL stock or vice versa.
 
                 if (!destinationInventory.getInventoryClassification()
                         .equals(sourceInventory.getInventoryClassification())) {
@@ -424,15 +431,12 @@ public class MedicineStockTransferReceiptService {
 
             // 14. Update transfer batch receipt details
 
-            // Destination inventory UUID is now available.
-
             transferBatch.confirmReceipt(
                     destinationInventory.getInventoryId(),
                     receivedQuantity
             );
 
-
-// 15. Create STOCK_IN transaction
+            // 15. Create STOCK_IN transaction
 
             String transactionPurpose =
                     MedicineInventory.CLASSIFICATION_TEST.equals(
@@ -479,9 +483,14 @@ public class MedicineStockTransferReceiptService {
 
         transactionRepository.saveAllAndFlush(transactions);
 
-        // 19. Update transfer status
+        // 19. Update transfer status based on actual received quantities
 
-        transfer.setStatus("RECEIVED");
+        transfer.setStatus(
+                hasPartialReceipt
+                        ? "PARTIALLY_RECEIVED"
+                        : "RECEIVED"
+        );
+
         transfer.setReceivedBy(authenticatedUserId);
         transfer.setReceivedAt(
                 OffsetDateTime.now(ZoneId.of("Asia/Kolkata"))
@@ -499,7 +508,6 @@ public class MedicineStockTransferReceiptService {
     // ==========================================
     // RESPONSE MAPPER
     // ==========================================
-
 
     private StockTransferResponse buildResponse(
             MedicineStockTransfer transfer,
@@ -635,5 +643,4 @@ public class MedicineStockTransferReceiptService {
 
         return response;
     }
-
 }

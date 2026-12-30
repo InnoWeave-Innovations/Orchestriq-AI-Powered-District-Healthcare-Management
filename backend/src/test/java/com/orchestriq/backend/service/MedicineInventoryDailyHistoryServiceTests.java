@@ -63,12 +63,16 @@ class MedicineInventoryDailyHistoryServiceTests {
 
         inventoryId = UUID.randomUUID();
 
-        today = LocalDate.now(BUSINESS_ZONE);
+        // Use yesterday so test transactions are always in the past.
+        today = LocalDate.now(BUSINESS_ZONE).minusDays(1);
 
         dayStart = today.atStartOfDay(BUSINESS_ZONE)
                 .toOffsetDateTime();
 
-        now = OffsetDateTime.now(BUSINESS_ZONE);
+        // Keep all test transactions on the same calendar day.
+        now = today.atTime(12, 0)
+                .atZone(BUSINESS_ZONE)
+                .toOffsetDateTime();
     }
 
     // =========================================================
@@ -118,7 +122,7 @@ class MedicineInventoryDailyHistoryServiceTests {
         int generatedRecords =
                 historyService.rebuildInventoryHistory(inventoryId);
 
-        assertEquals(1, generatedRecords);
+        assertEquals(2, generatedRecords);
 
         MedicineInventoryDailyHistory history =
                 captureSavedHistory().get(0);
