@@ -11,6 +11,7 @@ import org.springframework.test.context.TestPropertySource;
 		"spring.datasource.password=",
 		"spring.datasource.driver-class-name=org.h2.Driver",
 		"spring.jpa.database-platform=org.hibernate.dialect.H2Dialect",
+		"spring.jpa.hibernate.ddl-auto=create-drop",
 		"app.jwt.secret=dGVzdC1zZWNyZXQta2V5LWZvci1vcmNoZXN0cmlxLWFwcC10ZXN0LTEyMzQ1Njc4OTA=",
 		"app.jwt.expiration-ms=900000"
 })
