@@ -263,4 +263,104 @@ class MedicineDemandAnalysisAccessServiceTests {
                 () -> accessService.requireDemandAnalysisViewer(userId)
         );
     }
+
+
+    // =========================================================
+    // PHASE 5 - ANALYTICS ACCESS TESTS
+    // =========================================================
+
+    @Test
+    void activeDistrictAdminCanAccessDistrictWideAnalytics() {
+
+        User user = mockUser("ACTIVE", null, null);
+
+        prepareUser(user, "DISTRICT_ADMIN");
+
+        UUID result =
+                accessService.requireAnalyticsViewer(userId);
+
+        assertNull(result);
+    }
+
+    @Test
+    void activeHospitalAdminCanAccessAssignedFacilityAnalytics() {
+
+        User user = mockUser("ACTIVE", facilityId, null);
+
+        prepareUser(user, "HOSPITAL_ADMIN");
+
+        UUID result =
+                accessService.requireAnalyticsViewer(userId);
+
+        assertEquals(facilityId, result);
+    }
+
+    @Test
+    void activeHospitalStaffCanAccessAssignedFacilityAnalytics() {
+
+        User user = mockUser("ACTIVE", facilityId, null);
+
+        prepareUser(user, "HOSPITAL_STAFF");
+
+        UUID result =
+                accessService.requireAnalyticsViewer(userId);
+
+        assertEquals(facilityId, result);
+    }
+
+    @Test
+    void hospitalAdminWithoutFacilityCannotAccessAnalytics() {
+
+        User user = mockUser("ACTIVE", null, null);
+
+        prepareUser(user, "HOSPITAL_ADMIN");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> accessService.requireAnalyticsViewer(userId)
+        );
+    }
+
+    @Test
+    void hospitalStaffWithoutFacilityCannotAccessAnalytics() {
+
+        User user = mockUser("ACTIVE", null, null);
+
+        prepareUser(user, "HOSPITAL_STAFF");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> accessService.requireAnalyticsViewer(userId)
+        );
+    }
+
+    @Test
+    void inactiveUserCannotAccessAnalytics() {
+
+        User user = mockUser("INACTIVE", facilityId, null);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(user));
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> accessService.requireAnalyticsViewer(userId)
+        );
+
+        verifyNoInteractions(roleRepository);
+    }
+
+    @Test
+    void doctorCannotAccessMedicineAnalytics() {
+
+        User user = mockUser("ACTIVE", facilityId, null);
+
+        prepareUser(user, "DOCTOR");
+
+        assertThrows(
+                AccessDeniedException.class,
+                () -> accessService.requireAnalyticsViewer(userId)
+        );
+    }
+
 }

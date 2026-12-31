@@ -232,4 +232,42 @@ public class MedicineDemandAnalysisAccessService {
                         "User designation was not found."
                 ));
     }
+
+    @Transactional(readOnly = true)
+    public UUID requireAnalyticsViewer(UUID userId) {
+
+        User user = requireActiveUser(userId);
+
+        String role = getRoleName(user);
+
+        if (ROLE_DISTRICT_ADMIN.equalsIgnoreCase(role)) {
+            return null;
+        }
+
+        if (ROLE_HOSPITAL_ADMIN.equalsIgnoreCase(role)) {
+
+            if (user.getFacilityId() == null) {
+                throw new AccessDeniedException(
+                        "Hospital Admin has no assigned facility."
+                );
+            }
+
+            return user.getFacilityId();
+        }
+
+        if (ROLE_HOSPITAL_STAFF.equalsIgnoreCase(role)) {
+
+            if (user.getFacilityId() == null) {
+                throw new AccessDeniedException(
+                        "Hospital Staff has no assigned facility."
+                );
+            }
+
+            return user.getFacilityId();
+        }
+
+        throw new AccessDeniedException(
+                "You are not authorized to view medicine analytics."
+        );
+    }
 }
