@@ -26,6 +26,7 @@ import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.*;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class MedicineStockTransferReceiptServiceTests {
@@ -599,6 +600,242 @@ class MedicineStockTransferReceiptServiceTests {
         verify(transferRepository).saveAndFlush(transfer);
     }
 
+
+
+    @Test
+    void successfulReceiptMustIncreaseExistingDestinationBatchQuantity() {
+
+        User pharmacist = activePharmacist(recipientFacilityId);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(pharmacist));
+
+        MedicineStockTransfer transfer = dispatchedTransfer();
+
+        UUID medicineId = UUID.randomUUID();
+        UUID transferItemId = UUID.randomUUID();
+        UUID sourceInventoryId = UUID.randomUUID();
+        UUID transferBatchId = UUID.randomUUID();
+        UUID destinationInventoryId = UUID.randomUUID();
+
+        when(transfer.getTransferId()).thenReturn(transferId);
+        when(transfer.getTransferNumber()).thenReturn("TR-EXISTING-001");
+
+        when(transferRepository.findByTransferIdForUpdate(transferId))
+                .thenReturn(Optional.of(transfer));
+
+        MedicineStockTransferItem transferItem =
+                mock(MedicineStockTransferItem.class);
+
+        when(transferItem.getTransferItemId()).thenReturn(transferItemId);
+        when(transferItem.getMedicineId()).thenReturn(medicineId);
+
+        when(itemRepository.findByTransferId(transferId))
+                .thenReturn(List.of(transferItem));
+
+        MedicineStockTransferBatch transferBatch =
+                mock(MedicineStockTransferBatch.class);
+
+        when(transferBatch.getTransferBatchId()).thenReturn(transferBatchId);
+        when(transferBatch.getTransferItemId()).thenReturn(transferItemId);
+        when(transferBatch.getSourceInventoryId()).thenReturn(sourceInventoryId);
+        when(transferBatch.getDispatchedQuantity()).thenReturn(10);
+        when(transferBatch.getDestinationInventoryId()).thenReturn(null);
+        when(transferBatch.getReceivedQuantity()).thenReturn(0);
+
+        when(batchRepository.findByTransferItemId(transferItemId))
+                .thenReturn(List.of(transferBatch));
+
+        java.time.LocalDate manufacturingDate =
+                java.time.LocalDate.now().minusMonths(2);
+
+        java.time.LocalDate expiryDate =
+                java.time.LocalDate.now().plusMonths(10);
+
+        // Existing source inventory batch.
+        MedicineInventory sourceInventory =
+                mock(MedicineInventory.class);
+
+        when(sourceInventory.getFacilityId()).thenReturn(donorFacilityId);
+        when(sourceInventory.getMedicineId()).thenReturn(medicineId);
+        when(sourceInventory.getBatchNumber()).thenReturn("BATCH-EXISTING");
+
+        when(sourceInventory.getManufacturingDate())
+                .thenReturn(manufacturingDate);
+
+        when(sourceInventory.getExpiryDate())
+                .thenReturn(expiryDate);
+
+        when(sourceInventory.getInventoryClassification())
+                .thenReturn(MedicineInventory.CLASSIFICATION_OPERATIONAL);
+
+        when(inventoryRepository.findById(sourceInventoryId))
+                .thenReturn(Optional.of(sourceInventory));
+
+        // Existing destination inventory batch.
+        // Use a real entity so receiveStock() updates its actual quantities.
+        MedicineInventory destinationInventory =
+                MedicineInventory.create(
+                        recipientFacilityId,
+                        medicineId,
+                        "BATCH-EXISTING",
+                        manufacturingDate,
+                        expiryDate,
+                        20,
+                        MedicineInventory.CLASSIFICATION_OPERATIONAL,
+                        userId
+                );
+
+        // Simulate the UUID assigned by JPA when the entity is persisted.
+        ReflectionTestUtils.setField(
+                destinationInventory,
+                "inventoryId",
+                destinationInventoryId
+        );
+
+        when(inventoryRepository.findBatchForUpdate(
+                recipientFacilityId,
+                medicineId,
+                "BATCH-EXISTING"
+        )).thenReturn(Optional.of(destinationInventory));
+
+        StockTransferReceiptRequest request =
+                new StockTransferReceiptRequest();
+
+        StockTransferReceiptRequest.ReceivedBatchItem receivedBatch =
+                new StockTransferReceiptRequest.ReceivedBatchItem();
+
+        receivedBatch.setTransferBatchId(transferBatchId);
+        receivedBatch.setReceivedQuantity(7);
+
+        request.setBatches(List.of(receivedBatch));
+        request.setRemarks("Existing batch updated");
+
+        when(transferRepository.saveAndFlush(transfer))
+                .thenReturn(transfer);
+
+        // Execute receipt processing.
+        service.receiveTransfer(transferId, request, userId);
+
+        // Existing inventory quantity must increase from 20 to 27.
+        assertEquals(27, destinationInventory.getAvailableQuantity());
+        assertEquals(27, destinationInventory.getReceivedQuantity());
+
+        // Existing destination batch must be updated, not recreated.
+        verify(inventoryRepository, never())
+                .saveAndFlush(any(MedicineInventory.class));
+
+        verify(inventoryRepository).saveAllAndFlush(
+                argThat(inventories -> {
+                    java.util.Iterator<MedicineInventory> iterator =
+                            inventories.iterator();
+
+                    return iterator.hasNext()
+                            && iterator.next() == destinationInventory
+                            && !iterator.hasNext();
+                })
+        );
+
+        // Transfer batch must reference the existing destination inventory.
+        verify(transferBatch).confirmReceipt(
+                destinationInventoryId,
+                7
+        );
+
+        // Verify STOCK_IN transaction.
+        org.mockito.ArgumentCaptor<List<MedicineStockTransaction>>
+                transactionCaptor =
+                org.mockito.ArgumentCaptor.forClass(List.class);
+
+        verify(transactionRepository).saveAllAndFlush(
+                transactionCaptor.capture()
+        );
+
+        List<MedicineStockTransaction> transactions =
+                transactionCaptor.getValue();
+
+        assertEquals(1, transactions.size());
+
+        MedicineStockTransaction transaction = transactions.get(0);
+
+        assertEquals("STOCK_IN", transaction.getTransactionType());
+        assertEquals(destinationInventoryId, transaction.getInventoryId());
+        assertEquals(7, transaction.getQuantity());
+        assertEquals(20, transaction.getPreviousQuantity());
+        assertEquals(27, transaction.getNewQuantity());
+
+        assertEquals(
+                MedicineStockTransaction.ORIGIN_TRANSFER,
+                transaction.getMovementOrigin()
+        );
+
+        assertEquals(
+                MedicineStockTransaction.PURPOSE_TRANSFER,
+                transaction.getTransactionPurpose()
+        );
+
+        // Transfer must be marked as partially received.
+        verify(transfer).setStatus("PARTIALLY_RECEIVED");
+        verify(transferRepository).saveAndFlush(transfer);
+    }
+
+    @Test
+    void pharmacistCannotReceiveAlreadyReceivedTransferAgain() {
+
+        // Arrange: active recipient-facility pharmacist.
+        User pharmacist = activePharmacist(recipientFacilityId);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(pharmacist));
+
+        // Arrange: transfer has already been received.
+        MedicineStockTransfer transfer = mock(MedicineStockTransfer.class);
+
+        when(transfer.getStatus()).thenReturn("RECEIVED");
+
+        when(transferRepository.findByTransferIdForUpdate(transferId))
+                .thenReturn(Optional.of(transfer));
+
+        StockTransferReceiptRequest request =
+                new StockTransferReceiptRequest();
+
+        StockTransferReceiptRequest.ReceivedBatchItem receivedBatch =
+                new StockTransferReceiptRequest.ReceivedBatchItem();
+
+        receivedBatch.setTransferBatchId(UUID.randomUUID());
+        receivedBatch.setReceivedQuantity(10);
+
+        request.setBatches(List.of(receivedBatch));
+
+        // Act: attempt to receive the same transfer again.
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.receiveTransfer(
+                        transferId,
+                        request,
+                        userId
+                )
+        );
+
+        // Assert: duplicate receipt must be rejected.
+        assertEquals(
+                HttpStatus.BAD_REQUEST,
+                exception.getStatusCode()
+        );
+
+        // Assert: no inventory or transaction operations occurred.
+        verifyNoInteractions(
+                itemRepository,
+                batchRepository,
+                inventoryRepository,
+                transactionRepository
+        );
+
+        // Assert: transfer must not be saved again.
+        verify(transferRepository, never()).saveAndFlush(any());
+    }
+
+
     @Test
     void receiptMustIncludeEveryDispatchedBatch() {
 
@@ -792,5 +1029,153 @@ class MedicineStockTransferReceiptServiceTests {
 
         verify(transfer).setStatus("PARTIALLY_RECEIVED");
         verify(transferRepository).saveAndFlush(transfer);
+    }
+
+    @Test
+    void pharmacistCannotCompleteReceiptWhenStockTransactionPersistenceFails() {
+
+        User pharmacist = activePharmacist(recipientFacilityId);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(pharmacist));
+
+        MedicineStockTransfer transfer = dispatchedTransfer();
+
+        UUID medicineId = UUID.randomUUID();
+        UUID transferItemId = UUID.randomUUID();
+        UUID sourceInventoryId = UUID.randomUUID();
+        UUID destinationInventoryId = UUID.randomUUID();
+        UUID transferBatchId = UUID.randomUUID();
+
+        when(transfer.getTransferId()).thenReturn(transferId);
+        when(transfer.getTransferNumber()).thenReturn("TR-ATOMICITY-001");
+
+        when(transferRepository.findByTransferIdForUpdate(transferId))
+                .thenReturn(Optional.of(transfer));
+
+        MedicineStockTransferItem transferItem =
+                mock(MedicineStockTransferItem.class);
+
+        when(transferItem.getTransferItemId()).thenReturn(transferItemId);
+        when(transferItem.getMedicineId()).thenReturn(medicineId);
+
+        when(itemRepository.findByTransferId(transferId))
+                .thenReturn(List.of(transferItem));
+
+        MedicineStockTransferBatch transferBatch =
+                mock(MedicineStockTransferBatch.class);
+
+        when(transferBatch.getTransferBatchId()).thenReturn(transferBatchId);
+        when(transferBatch.getTransferItemId()).thenReturn(transferItemId);
+        when(transferBatch.getSourceInventoryId()).thenReturn(sourceInventoryId);
+        when(transferBatch.getDispatchedQuantity()).thenReturn(10);
+        when(transferBatch.getDestinationInventoryId()).thenReturn(null);
+        when(transferBatch.getReceivedQuantity()).thenReturn(0);
+
+        when(batchRepository.findByTransferItemId(transferItemId))
+                .thenReturn(List.of(transferBatch));
+
+        java.time.LocalDate manufacturingDate =
+                java.time.LocalDate.now().minusMonths(2);
+
+        java.time.LocalDate expiryDate =
+                java.time.LocalDate.now().plusMonths(10);
+
+        // Original source inventory batch.
+        MedicineInventory sourceInventory =
+                mock(MedicineInventory.class);
+
+        when(sourceInventory.getFacilityId()).thenReturn(donorFacilityId);
+        when(sourceInventory.getMedicineId()).thenReturn(medicineId);
+        when(sourceInventory.getBatchNumber()).thenReturn("BATCH-ATOMICITY");
+
+        when(sourceInventory.getManufacturingDate())
+                .thenReturn(manufacturingDate);
+
+        when(sourceInventory.getExpiryDate())
+                .thenReturn(expiryDate);
+
+        when(sourceInventory.getInventoryClassification())
+                .thenReturn(MedicineInventory.CLASSIFICATION_OPERATIONAL);
+
+        when(inventoryRepository.findById(sourceInventoryId))
+                .thenReturn(Optional.of(sourceInventory));
+
+        // Destination inventory created for this receipt.
+        MedicineInventory savedDestinationInventory =
+                mock(MedicineInventory.class);
+
+        when(savedDestinationInventory.getInventoryId())
+                .thenReturn(destinationInventoryId);
+
+        when(inventoryRepository.findBatchForUpdate(
+                recipientFacilityId,
+                medicineId,
+                "BATCH-ATOMICITY"
+        )).thenReturn(Optional.empty());
+
+        when(inventoryRepository.saveAndFlush(any(MedicineInventory.class)))
+                .thenReturn(savedDestinationInventory);
+
+        // Inventory and transfer batch persistence succeed.
+        when(batchRepository.saveAllAndFlush(anyList()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        // Simulate stock transaction persistence failure.
+        when(transactionRepository.saveAllAndFlush(anyList()))
+                .thenThrow(new RuntimeException(
+                        "Simulated receipt transaction persistence failure"
+                ));
+
+        StockTransferReceiptRequest request =
+                new StockTransferReceiptRequest();
+
+        StockTransferReceiptRequest.ReceivedBatchItem receivedBatch =
+                new StockTransferReceiptRequest.ReceivedBatchItem();
+
+        receivedBatch.setTransferBatchId(transferBatchId);
+        receivedBatch.setReceivedQuantity(10);
+
+        request.setBatches(List.of(receivedBatch));
+        request.setRemarks("Receipt atomicity test");
+
+        // Execute receipt and expect persistence failure.
+        RuntimeException exception = assertThrows(
+                RuntimeException.class,
+                () -> service.receiveTransfer(
+                        transferId,
+                        request,
+                        userId
+                )
+        );
+
+        assertEquals(
+                "Simulated receipt transaction persistence failure",
+                exception.getMessage()
+        );
+
+        // Destination inventory creation was attempted.
+        verify(inventoryRepository).saveAndFlush(
+                any(MedicineInventory.class)
+        );
+
+        // Transfer batch receipt update was attempted.
+        verify(transferBatch).confirmReceipt(
+                destinationInventoryId,
+                10
+        );
+
+        verify(batchRepository).saveAllAndFlush(anyList());
+
+        // Stock transaction persistence was attempted.
+        verify(transactionRepository).saveAllAndFlush(anyList());
+
+        // Transfer must not be marked as received after the failure.
+        verify(transfer, never()).setStatus("RECEIVED");
+
+        verify(transfer, never()).setStatus("PARTIALLY_RECEIVED");
+
+        // Transfer must not be saved after the failure.
+        verify(transferRepository, never()).saveAndFlush(transfer);
     }
 }

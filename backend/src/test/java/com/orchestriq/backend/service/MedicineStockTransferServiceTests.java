@@ -1020,6 +1020,64 @@ class MedicineStockTransferServiceTests {
         );
     }
 
+
+    @Test
+    void pharmacistCannotDispatchAlreadyDispatchedTransferAgain() {
+
+        // Arrange: authenticate an active donor-facility pharmacist.
+        User pharmacist = activeUser(
+                HOSPITAL_STAFF_ROLE_ID,
+                donorFacilityId
+        );
+
+        when(pharmacist.getDesignationId())
+                .thenReturn(PHARMACIST_DESIGNATION_ID);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(pharmacist));
+
+        // Arrange: transfer has already been dispatched.
+        MedicineStockTransfer transfer =
+                mock(MedicineStockTransfer.class);
+
+        when(transfer.getStatus()).thenReturn("DISPATCHED");
+
+        when(transferRepository.findByTransferIdForUpdate(transferId))
+                .thenReturn(Optional.of(transfer));
+
+        StockTransferDispatchRequest request =
+                new StockTransferDispatchRequest();
+
+        // Act: attempt to dispatch the same transfer again.
+        ResponseStatusException exception = assertThrows(
+                ResponseStatusException.class,
+                () -> service.dispatchTransfer(
+                        transferId,
+                        request,
+                        userId
+                )
+        );
+
+        // Assert: duplicate dispatch must be rejected.
+        assertEquals(
+                HttpStatus.BAD_REQUEST,
+                exception.getStatusCode()
+        );
+
+        // Assert: no inventory or transaction operations occurred.
+        verifyNoInteractions(
+                itemRepository,
+                inventoryRepository,
+                batchRepository,
+                transactionRepository
+        );
+
+        // Assert: transfer must not be saved or modified again.
+        verify(transferRepository, never()).saveAndFlush(any());
+
+        verify(transfer, never()).setStatus("DISPATCHED");
+    }
+
     @Test
     void pharmacistCanSuccessfullyDispatchApprovedTransferUsingFefoBatches() {
 
@@ -1249,6 +1307,11 @@ class MedicineStockTransferServiceTests {
         assertEquals(
                 MedicineStockTransaction.ORIGIN_TRANSFER,
                 savedTransactions.get(1).getMovementOrigin()
+        );
+
+        assertEquals(
+                firstInventoryId,
+                savedTransactions.get(0).getInventoryId()
         );
 
         // Verify transfer status and dispatch attribution.
@@ -2142,6 +2205,122 @@ class MedicineStockTransferServiceTests {
         verify(transfer, never()).setStatus("DISPATCHED");
 
         verify(transferRepository, never()).saveAndFlush(any());
+    }
+
+
+
+    @Test
+    void pharmacistCannotCompleteDispatchWhenStockTransactionPersistenceFails() {
+
+        User pharmacist = activeUser(
+                HOSPITAL_STAFF_ROLE_ID,
+                donorFacilityId
+        );
+
+        when(pharmacist.getDesignationId())
+                .thenReturn(PHARMACIST_DESIGNATION_ID);
+
+        when(userRepository.findById(userId))
+                .thenReturn(Optional.of(pharmacist));
+
+        MedicineStockTransfer transfer =
+                mock(MedicineStockTransfer.class);
+
+        when(transfer.getTransferId()).thenReturn(transferId);
+        when(transfer.getSourceFacilityId()).thenReturn(donorFacilityId);
+        when(transfer.getStatus()).thenReturn("APPROVED");
+
+        when(transferRepository.findByTransferIdForUpdate(transferId))
+                .thenReturn(Optional.of(transfer));
+
+        MedicineStockTransferItem item =
+                mock(MedicineStockTransferItem.class);
+
+        when(item.getTransferItemId()).thenReturn(transferItemId);
+        when(item.getMedicineId()).thenReturn(medicineId);
+        when(item.getApprovedQuantity()).thenReturn(60);
+
+        when(itemRepository.findByTransferId(transferId))
+                .thenReturn(List.of(item));
+
+        UUID inventoryId = UUID.randomUUID();
+
+        java.util.concurrent.atomic.AtomicInteger availableQuantity =
+                new java.util.concurrent.atomic.AtomicInteger(100);
+
+        MedicineInventory inventory =
+                mock(MedicineInventory.class);
+
+        when(inventory.getInventoryId()).thenReturn(inventoryId);
+        when(inventory.getBatchNumber()).thenReturn("BATCH-ATOMICITY");
+        when(inventory.getInventoryClassification())
+                .thenReturn(MedicineInventory.CLASSIFICATION_OPERATIONAL);
+        when(inventory.getAvailableQuantity())
+                .thenAnswer(invocation -> availableQuantity.get());
+
+        doAnswer(invocation -> {
+            Integer deduction = invocation.getArgument(0);
+            availableQuantity.addAndGet(-deduction);
+            return null;
+        }).when(inventory).deductStock(any());
+
+        when(inventoryRepository.findAvailableBatchesForUpdate(
+                eq(donorFacilityId),
+                eq(medicineId),
+                any(java.time.LocalDate.class)
+        )).thenReturn(List.of(inventory));
+
+        when(inventoryRepository.saveAllAndFlush(anyList()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(batchRepository.saveAllAndFlush(anyList()))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        when(transactionRepository.saveAllAndFlush(anyList()))
+                .thenThrow(new RuntimeException(
+                        "Simulated stock transaction persistence failure"
+                ));
+
+        StockTransferDispatchRequest request =
+                new StockTransferDispatchRequest();
+
+        StockTransferDispatchRequest.DispatchItem dispatchItem =
+                new StockTransferDispatchRequest.DispatchItem();
+
+        dispatchItem.setTransferItemId(transferItemId);
+        dispatchItem.setDispatchedQuantity(60);
+
+        request.setItems(List.of(dispatchItem));
+
+        RuntimeException exception = assertThrows(
+                RuntimeException.class,
+                () -> service.dispatchTransfer(
+                        transferId,
+                        request,
+                        userId
+                )
+        );
+
+        assertEquals(
+                "Simulated stock transaction persistence failure",
+                exception.getMessage()
+        );
+
+        // Verify that the inventory deduction was attempted.
+        verify(inventory).deductStock(60);
+
+        // Verify that inventory and transfer batch persistence were attempted.
+        verify(inventoryRepository).saveAllAndFlush(anyList());
+        verify(batchRepository).saveAllAndFlush(anyList());
+
+        // Verify that stock transaction persistence was attempted.
+        verify(transactionRepository).saveAllAndFlush(anyList());
+
+        // Transfer must not be marked as dispatched after the failure.
+        verify(transfer, never()).setStatus("DISPATCHED");
+
+        // Transfer must not be saved after the failure.
+        verify(transferRepository, never()).saveAndFlush(transfer);
     }
 
 
