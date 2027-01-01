@@ -121,6 +121,8 @@ public class BedOccupancyService {
         BedOccupancyRecord record =
                 BedOccupancyRecord.create(bed, userId);
 
+        bed.changeStatus("OCCUPIED");
+
         return occupancyRepository.save(record);
     }
 
@@ -169,7 +171,10 @@ public class BedOccupancyService {
 
         // Close the active occupancy period.
 
+        // Close the active occupancy period.
         record.release(userId);
+
+        bed.changeStatus("AVAILABLE");
 
         return occupancyRepository.save(record);
     }
