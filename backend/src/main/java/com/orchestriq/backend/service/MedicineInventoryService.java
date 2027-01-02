@@ -50,6 +50,7 @@ public class MedicineInventoryService {
     private final HealthcareFacilityRepository facilityRepository;
     private final MedicineRepository medicineRepository;
     private final UserRepository userRepository;
+    private final MedicineStockShortageMonitoringService shortageMonitoringService;
 
     public MedicineInventoryService(
             MedicineInventoryRepository inventoryRepository,
@@ -58,11 +59,25 @@ public class MedicineInventoryService {
             MedicineRepository medicineRepository,
             UserRepository userRepository
     ) {
+        this(inventoryRepository, transactionRepository, facilityRepository,
+                medicineRepository, userRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MedicineInventoryService(
+            MedicineInventoryRepository inventoryRepository,
+            MedicineStockTransactionRepository transactionRepository,
+            HealthcareFacilityRepository facilityRepository,
+            MedicineRepository medicineRepository,
+            UserRepository userRepository,
+            MedicineStockShortageMonitoringService shortageMonitoringService
+    ) {
         this.inventoryRepository = inventoryRepository;
         this.transactionRepository = transactionRepository;
         this.facilityRepository = facilityRepository;
         this.medicineRepository = medicineRepository;
         this.userRepository = userRepository;
+        this.shortageMonitoringService = shortageMonitoringService;
     }
 
     // =========================================================
@@ -195,6 +210,11 @@ public class MedicineInventoryService {
         }
 
         // 7. Lock and retrieve existing batch, or create new batch
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.lockFacilityMedicine(
+                    facilityId, request.getMedicineId());
+        }
+
         MedicineInventory inventory = inventoryRepository
                 .findBatchForUpdate(
                         facilityId,
@@ -273,6 +293,11 @@ public class MedicineInventoryService {
 
         MedicineStockTransaction savedTransaction =
                 transactionRepository.save(transaction);
+
+        if (shortageMonitoringService != null) {
+            transactionRepository.flush();
+            shortageMonitoringService.evaluate(facilityId, request.getMedicineId());
+        }
 
         // 10. Prepare response
         ReceiveStockResponse response = new ReceiveStockResponse();
@@ -395,6 +420,12 @@ public class MedicineInventoryService {
             );
         }
 
+        // Serialize all stock changes for this facility-medicine pair before batch locks.
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.lockFacilityMedicine(
+                    facilityId, request.getMedicineId());
+        }
+
         // 6. Retrieve eligible batches in FEFO order
         LocalDate currentDate = LocalDate.now();
 
@@ -510,6 +541,11 @@ public class MedicineInventoryService {
             responses.add(response);
 
             remainingQuantity -= issuedQuantity;
+        }
+
+        if (shortageMonitoringService != null) {
+            transactionRepository.flush();
+            shortageMonitoringService.evaluate(facilityId, request.getMedicineId());
         }
 
         return responses;

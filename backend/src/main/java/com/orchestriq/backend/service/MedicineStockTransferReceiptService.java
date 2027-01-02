@@ -49,6 +49,7 @@ public class MedicineStockTransferReceiptService {
     private final MedicineInventoryRepository inventoryRepository;
     private final MedicineStockTransactionRepository transactionRepository;
     private final UserRepository userRepository;
+    private final MedicineStockShortageMonitoringService shortageMonitoringService;
 
     public MedicineStockTransferReceiptService(
             MedicineStockTransferRepository transferRepository,
@@ -56,14 +57,29 @@ public class MedicineStockTransferReceiptService {
             MedicineStockTransferBatchRepository batchRepository,
             MedicineInventoryRepository inventoryRepository,
             MedicineStockTransactionRepository transactionRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository
+    ) {
+        this(transferRepository, itemRepository, batchRepository, inventoryRepository,
+                transactionRepository, userRepository, null);
+    }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public MedicineStockTransferReceiptService(
+            MedicineStockTransferRepository transferRepository,
+            MedicineStockTransferItemRepository itemRepository,
+            MedicineStockTransferBatchRepository batchRepository,
+            MedicineInventoryRepository inventoryRepository,
+            MedicineStockTransactionRepository transactionRepository,
+            UserRepository userRepository,
+            MedicineStockShortageMonitoringService shortageMonitoringService
+    ) {
         this.transferRepository = transferRepository;
         this.itemRepository = itemRepository;
         this.batchRepository = batchRepository;
         this.inventoryRepository = inventoryRepository;
         this.transactionRepository = transactionRepository;
         this.userRepository = userRepository;
+        this.shortageMonitoringService = shortageMonitoringService;
     }
 
     // ==========================================
@@ -164,6 +180,14 @@ public class MedicineStockTransferReceiptService {
 
         List<MedicineStockTransferItem> transferItems =
                 itemRepository.findByTransferId(transferId);
+
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.lockFacilityMedicines(
+                    transfer.getDestinationFacilityId(),
+                    transferItems.stream()
+                            .map(MedicineStockTransferItem::getMedicineId)
+                            .collect(java.util.stream.Collectors.toSet()));
+        }
 
         Map<UUID, MedicineStockTransferItem> itemMap =
                 new HashMap<>();
@@ -482,6 +506,14 @@ public class MedicineStockTransferReceiptService {
         // 18. Save stock transactions
 
         transactionRepository.saveAllAndFlush(transactions);
+
+        if (shortageMonitoringService != null) {
+            transferItems.stream()
+                    .map(MedicineStockTransferItem::getMedicineId)
+                    .distinct()
+                    .forEach(medicineId -> shortageMonitoringService.evaluate(
+                            transfer.getDestinationFacilityId(), medicineId));
+        }
 
         // 19. Update transfer status based on actual received quantities
 

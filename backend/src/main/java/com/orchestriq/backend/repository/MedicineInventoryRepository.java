@@ -3,7 +3,6 @@ package com.orchestriq.backend.repository;
 
 import com.orchestriq.backend.entity.MedicineInventory;
 
-import com.orchestriq.backend.entity.MedicineInventoryDailyHistory;
 import jakarta.persistence.LockModeType;
 
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -102,4 +101,20 @@ public interface MedicineInventoryRepository
     );
 
     List<MedicineInventory> findByFacilityIdIn(Collection<UUID> facilityIds);
+
+    // Targeted real-time usable-stock aggregate; TEST and expired batches are excluded.
+    @Query("""
+            SELECT COALESCE(SUM(i.availableQuantity), 0)
+            FROM MedicineInventory i
+            WHERE i.facilityId = :facilityId
+              AND i.medicineId = :medicineId
+              AND i.inventoryClassification = :classification
+              AND i.expiryDate >= :currentDate
+            """)
+    Long sumUsableOperationalStock(
+            @Param("facilityId") UUID facilityId,
+            @Param("medicineId") UUID medicineId,
+            @Param("classification") String classification,
+            @Param("currentDate") LocalDate currentDate
+    );
 }

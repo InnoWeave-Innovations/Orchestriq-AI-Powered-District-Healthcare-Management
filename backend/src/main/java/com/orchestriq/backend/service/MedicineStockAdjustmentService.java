@@ -47,6 +47,7 @@ public class MedicineStockAdjustmentService {
     private final HealthcareFacilityRepository facilityRepository;
     private final MedicineRepository medicineRepository;
     private final UserRepository userRepository;
+    private final MedicineStockShortageMonitoringService shortageMonitoringService;
 
     public MedicineStockAdjustmentService(
             MedicineInventoryRepository inventoryRepository,
@@ -55,11 +56,25 @@ public class MedicineStockAdjustmentService {
             MedicineRepository medicineRepository,
             UserRepository userRepository
     ) {
+        this(inventoryRepository, transactionRepository, facilityRepository,
+                medicineRepository, userRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MedicineStockAdjustmentService(
+            MedicineInventoryRepository inventoryRepository,
+            MedicineStockTransactionRepository transactionRepository,
+            HealthcareFacilityRepository facilityRepository,
+            MedicineRepository medicineRepository,
+            UserRepository userRepository,
+            MedicineStockShortageMonitoringService shortageMonitoringService
+    ) {
         this.inventoryRepository = inventoryRepository;
         this.transactionRepository = transactionRepository;
         this.facilityRepository = facilityRepository;
         this.medicineRepository = medicineRepository;
         this.userRepository = userRepository;
+        this.shortageMonitoringService = shortageMonitoringService;
     }
 
     @Transactional
@@ -149,6 +164,15 @@ public class MedicineStockAdjustmentService {
             throw new IllegalArgumentException(
                     "Adjustment type must be ADJUSTMENT_IN or ADJUSTMENT_OUT"
             );
+        }
+
+        // Read immutable facility/medicine identifiers first, then lock the pair settings
+        // before acquiring the inventory row lock (consistent lock order).
+        MedicineInventory inventoryReference = inventoryRepository.findById(request.getInventoryId())
+                .orElseThrow(() -> new EntityNotFoundException("Inventory batch not found"));
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.lockFacilityMedicine(
+                    inventoryReference.getFacilityId(), inventoryReference.getMedicineId());
         }
 
         // 4. Retrieve and lock inventory batch
@@ -260,6 +284,11 @@ public class MedicineStockAdjustmentService {
 
         MedicineStockTransaction savedTransaction =
                 transactionRepository.saveAndFlush(transaction);
+
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.evaluate(
+                    savedInventory.getFacilityId(), savedInventory.getMedicineId());
+        }
 
         // 13. Prepare response
         StockAdjustmentResponse response =

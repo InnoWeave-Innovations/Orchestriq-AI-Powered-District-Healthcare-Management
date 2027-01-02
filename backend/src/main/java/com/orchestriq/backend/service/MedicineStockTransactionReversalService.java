@@ -44,6 +44,7 @@ public class MedicineStockTransactionReversalService {
     private final HealthcareFacilityRepository facilityRepository;
     private final MedicineRepository medicineRepository;
     private final UserRepository userRepository;
+    private final MedicineStockShortageMonitoringService shortageMonitoringService;
 
     public MedicineStockTransactionReversalService(
             MedicineInventoryRepository inventoryRepository,
@@ -52,11 +53,25 @@ public class MedicineStockTransactionReversalService {
             MedicineRepository medicineRepository,
             UserRepository userRepository
     ) {
+        this(inventoryRepository, transactionRepository, facilityRepository,
+                medicineRepository, userRepository, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MedicineStockTransactionReversalService(
+            MedicineInventoryRepository inventoryRepository,
+            MedicineStockTransactionRepository transactionRepository,
+            HealthcareFacilityRepository facilityRepository,
+            MedicineRepository medicineRepository,
+            UserRepository userRepository,
+            MedicineStockShortageMonitoringService shortageMonitoringService
+    ) {
         this.inventoryRepository = inventoryRepository;
         this.transactionRepository = transactionRepository;
         this.facilityRepository = facilityRepository;
         this.medicineRepository = medicineRepository;
         this.userRepository = userRepository;
+        this.shortageMonitoringService = shortageMonitoringService;
     }
 
     @Transactional
@@ -161,6 +176,21 @@ public class MedicineStockTransactionReversalService {
             throw new IllegalArgumentException(
                     "Transfer transactions must be reversed through "
                             + "a coordinated transfer reversal workflow"
+            );
+        }
+
+        // Read immutable pair identifiers and lock settings before inventory.
+// The extra lookup is required only when real-time monitoring is enabled.
+        if (shortageMonitoringService != null) {
+
+            MedicineInventory inventoryReference = inventoryRepository
+                    .findById(original.getInventoryId())
+                    .orElseThrow(() ->
+                            new EntityNotFoundException("Inventory batch not found"));
+
+            shortageMonitoringService.lockFacilityMedicine(
+                    inventoryReference.getFacilityId(),
+                    inventoryReference.getMedicineId()
             );
         }
 
@@ -329,7 +359,12 @@ public class MedicineStockTransactionReversalService {
                 MedicineStockTransaction.ORIGIN_REVERSAL
         );
 
-        return transactionRepository.saveAndFlush(reversal);
+        MedicineStockTransaction savedReversal = transactionRepository.saveAndFlush(reversal);
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.evaluate(
+                    savedInventory.getFacilityId(), savedInventory.getMedicineId());
+        }
+        return savedReversal;
     }
 
     private String getOppositeTransactionType(String originalType) {

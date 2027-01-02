@@ -64,6 +64,7 @@ public class MedicineStockTransferService {
     private final HealthcareFacilityRepository facilityRepository;
     private final MedicineRepository medicineRepository;
     private final UserRepository userRepository;
+    private final MedicineStockShortageMonitoringService shortageMonitoringService;
 
     public MedicineStockTransferService(
             MedicineStockTransferRepository transferRepository,
@@ -73,8 +74,25 @@ public class MedicineStockTransferService {
             MedicineStockTransactionRepository transactionRepository,
             HealthcareFacilityRepository facilityRepository,
             MedicineRepository medicineRepository,
-            UserRepository userRepository) {
+            UserRepository userRepository
+    ) {
+        this(transferRepository, itemRepository, batchRepository, inventoryRepository,
+                transactionRepository, facilityRepository, medicineRepository,
+                userRepository, null);
+    }
 
+    @org.springframework.beans.factory.annotation.Autowired
+    public MedicineStockTransferService(
+            MedicineStockTransferRepository transferRepository,
+            MedicineStockTransferItemRepository itemRepository,
+            MedicineStockTransferBatchRepository batchRepository,
+            MedicineInventoryRepository inventoryRepository,
+            MedicineStockTransactionRepository transactionRepository,
+            HealthcareFacilityRepository facilityRepository,
+            MedicineRepository medicineRepository,
+            UserRepository userRepository,
+            MedicineStockShortageMonitoringService shortageMonitoringService
+    ) {
         this.transferRepository = transferRepository;
         this.itemRepository = itemRepository;
         this.batchRepository = batchRepository;
@@ -83,6 +101,7 @@ public class MedicineStockTransferService {
         this.facilityRepository = facilityRepository;
         this.medicineRepository = medicineRepository;
         this.userRepository = userRepository;
+        this.shortageMonitoringService = shortageMonitoringService;
     }
 
     // ==========================================
@@ -508,6 +527,14 @@ public class MedicineStockTransferService {
 
         Set<UUID> processedItemIds = new HashSet<>();
 
+        if (shortageMonitoringService != null) {
+            shortageMonitoringService.lockFacilityMedicines(
+                    transfer.getSourceFacilityId(),
+                    transferItems.stream()
+                            .map(MedicineStockTransferItem::getMedicineId)
+                            .collect(Collectors.toSet()));
+        }
+
         LocalDate currentDate = LocalDate.now();
 
         List<MedicineInventory> updatedInventories =
@@ -687,6 +714,14 @@ public class MedicineStockTransferService {
         // Save stock audit transactions
 
         transactionRepository.saveAllAndFlush(transactions);
+
+        if (shortageMonitoringService != null) {
+            transferItems.stream()
+                    .map(MedicineStockTransferItem::getMedicineId)
+                    .distinct()
+                    .forEach(medicineId -> shortageMonitoringService.evaluate(
+                            transfer.getSourceFacilityId(), medicineId));
+        }
 
         // Update transfer status
 
