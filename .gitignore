@@ -42,3 +42,12 @@ build/
 
 # Local configuration overrides
 application-local.properties
+
+### Frontend (Node / Vite) ###
+node_modules/
+dist/
+dist-ssr/
+.vite/
+*.local
+.DS_Store
+Thumbs.db
