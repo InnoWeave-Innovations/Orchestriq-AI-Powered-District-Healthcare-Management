@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { LogIn, Shield, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { LogIn, Shield } from 'lucide-react';
 import Sidebar from '../components/Sidebar';
 import TopBar from '../components/TopBar';
 import CoreChartsRow from '../components/ChartsPanel';
 import WorkflowPipeline from '../components/WorkflowPipeline';
 
 export default function LandingPage() {
+  const navigate = useNavigate();
   const [activeSection, setActiveSection] = useState('network');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [loginNotice, setLoginNotice] = useState(false);
 
   const handleLoginClick = () => {
-    setLoginNotice(true);
+    navigate('/login');
   };
 
   return (
@@ -54,29 +55,6 @@ export default function LandingPage() {
                 <LogIn className="h-4 w-4" />
                 <span>Login</span>
               </button>
-
-              {loginNotice && (
-                <div
-                  role="status"
-                  aria-live="polite"
-                  className="mt-4 flex items-center gap-3 rounded-sm border border-[#323f49] bg-[#151a1f] px-3.5 py-2 text-xs text-[#c2cad2]"
-                >
-                  <span>
-                    Login page not created yet · reserved for{' '}
-                    <code className="font-mono-data text-[11px] text-[#8399a8]">
-                      POST /api/v1/auth/login
-                    </code>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setLoginNotice(false)}
-                    aria-label="Dismiss notice"
-                    className="cursor-pointer rounded-xs p-0.5 text-[#76828c] hover:text-[#d4dae0]"
-                  >
-                    <X className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-              )}
             </div>
           </section>
 
